@@ -1,0 +1,981 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    
+    <!-- iOS Web App 配置 -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="RC追踪">
+    <meta name="format-detection" content="telephone=no">
+    <meta name="theme-color" content="#667eea">
+    
+    <title>RC车智能追踪拍摄系统</title>
+    
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+            -webkit-touch-callout: none;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #000;
+            color: #fff;
+            overflow: hidden;
+            position: fixed;
+            width: 100%;
+            height: 100vh;
+            height: -webkit-fill-available;
+            margin: 0;
+            padding: 0;
+            overscroll-behavior: none;
+        }
+
+        #videoContainer {
+            position: fixed;
+            width: 100%;
+            height: 100vh;
+            height: -webkit-fill-available;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+
+        #video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform-origin: center center;
+            background: #000;
+        }
+
+        #trackingCanvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 5;
+        }
+
+        .controls {
+            position: fixed;
+            bottom: 20px;
+            bottom: calc(20px + env(safe-area-inset-bottom));
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 8px;
+            z-index: 20;
+            background: rgba(0,0,0,0.9);
+            padding: 12px;
+            border-radius: 25px;
+            backdrop-filter: blur(15px);
+            -webkit-backdrop-filter: blur(15px);
+            border: 1px solid rgba(255,255,255,0.1);
+            max-width: calc(100% - 40px);
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+
+        button {
+            padding: 10px 16px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 20px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            white-space: nowrap;
+            flex-shrink: 0;
+            -webkit-appearance: none;
+        }
+
+        button:active {
+            transform: scale(0.95);
+        }
+
+        button.active {
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            background: linear-gradient(135deg, #4b5563 0%, #6b7280 100%);
+        }
+
+        .status {
+            position: fixed;
+            top: 20px;
+            top: calc(20px + env(safe-area-inset-top));
+            left: 20px;
+            left: calc(20px + env(safe-area-inset-left));
+            background: rgba(0,0,0,0.9);
+            padding: 12px;
+            border-radius: 15px;
+            z-index: 20;
+            backdrop-filter: blur(15px);
+            -webkit-backdrop-filter: blur(15px);
+            max-width: 280px;
+            border: 1px solid rgba(255,255,255,0.1);
+            font-size: 12px;
+        }
+
+        .status-item {
+            display: flex;
+            align-items: center;
+            margin-bottom: 8px;
+            font-size: 12px;
+        }
+
+        .status-label {
+            margin-right: 8px;
+            opacity: 0.8;
+            min-width: 70px;
+        }
+
+        .status-value {
+            font-weight: 600;
+            color: #667eea;
+        }
+
+        .indicator {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #4ade80;
+            display: inline-block;
+            margin-right: 8px;
+            animation: pulse 2s infinite;
+        }
+
+        .indicator.loading {
+            background: #fbbf24;
+        }
+
+        .indicator.error {
+            background: #ef4444;
+        }
+
+        @keyframes pulse {
+            0% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.5; transform: scale(0.9); }
+            100% { opacity: 1; transform: scale(1); }
+        }
+
+        .capture-flash {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: white;
+            opacity: 0;
+            pointer-events: none;
+            z-index: 30;
+        }
+
+        .capture-flash.active {
+            animation: flash 0.3s ease;
+        }
+
+        @keyframes flash {
+            0% { opacity: 0; }
+            50% { opacity: 0.8; }
+            100% { opacity: 0; }
+        }
+
+        .setup-screen {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100vh;
+            height: -webkit-fill-available;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+            padding: 20px;
+            padding: calc(20px + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) calc(20px + env(safe-area-inset-left));
+            text-align: center;
+        }
+
+        .setup-screen h1 {
+            font-size: 28px;
+            margin-bottom: 20px;
+            font-weight: 800;
+        }
+
+        .setup-screen p {
+            font-size: 15px;
+            margin-bottom: 30px;
+            opacity: 0.9;
+            max-width: 350px;
+            line-height: 1.5;
+        }
+
+        .feature-list {
+            text-align: left;
+            margin: 20px 0;
+            font-size: 14px;
+            background: rgba(255,255,255,0.1);
+            padding: 16px;
+            border-radius: 15px;
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+        }
+
+        .feature-list li {
+            margin: 10px 0;
+            list-style: none;
+            padding-left: 28px;
+            position: relative;
+        }
+
+        .feature-list li:before {
+            content: "✨";
+            position: absolute;
+            left: 0;
+            font-size: 16px;
+        }
+
+        .loading-screen {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100vh;
+            height: -webkit-fill-available;
+            background: linear-gradient(135deg, rgba(102, 126, 234, 0.95) 0%, rgba(118, 75, 162, 0.95) 100%);
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 90;
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+        }
+
+        .loading-screen.active {
+            display: flex;
+            animation: fadeIn 0.3s ease;
+        }
+        
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        .loader {
+            width: 60px;
+            height: 60px;
+            border: 4px solid rgba(255, 255, 255, 0.2);
+            border-top-color: white;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 20px;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .loading-text {
+            font-size: 16px;
+            opacity: 0.8;
+            margin-bottom: 10px;
+        }
+
+        .loading-progress {
+            font-size: 14px;
+            color: white;
+            text-align: center;
+        }
+
+        .settings-panel {
+            position: fixed;
+            bottom: 100px;
+            bottom: calc(100px + env(safe-area-inset-bottom));
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0,0,0,0.95);
+            padding: 20px;
+            border-radius: 20px;
+            z-index: 25;
+            backdrop-filter: blur(15px);
+            -webkit-backdrop-filter: blur(15px);
+            border: 1px solid rgba(255,255,255,0.1);
+            display: none;
+            width: calc(100% - 40px);
+            max-width: 400px;
+            max-height: 60vh;
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+
+        .settings-panel.active {
+            display: block;
+            animation: slideUp 0.3s ease;
+        }
+
+        @keyframes slideUp {
+            from {
+                opacity: 0;
+                transform: translateX(-50%) translateY(20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateX(-50%) translateY(0);
+            }
+        }
+
+        .setting-item {
+            margin: 15px 0;
+        }
+
+        .setting-label {
+            font-size: 13px;
+            opacity: 0.8;
+            margin-bottom: 8px;
+        }
+
+        .slider {
+            width: 100%;
+            -webkit-appearance: none;
+            height: 4px;
+            border-radius: 2px;
+            background: rgba(255,255,255,0.2);
+            outline: none;
+        }
+
+        .slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: #667eea;
+            cursor: pointer;
+        }
+
+        .target-option {
+            padding: 12px;
+            margin: 8px 0;
+            background: rgba(255,255,255,0.05);
+            border-radius: 12px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            font-size: 14px;
+        }
+
+        .target-option:active {
+            transform: scale(0.98);
+        }
+
+        .target-option.active {
+            background: rgba(102, 126, 234, 0.4);
+            border: 1px solid #667eea;
+        }
+
+        .notification {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0,0,0,0.9);
+            color: white;
+            padding: 15px 25px;
+            border-radius: 20px;
+            font-size: 16px;
+            font-weight: 600;
+            z-index: 1000;
+            pointer-events: none;
+        }
+
+        /* 横屏优化 */
+        @media screen and (orientation: landscape) {
+            .controls {
+                bottom: 10px;
+                bottom: calc(10px + env(safe-area-inset-bottom));
+            }
+            
+            .status {
+                top: 10px;
+                top: calc(10px + env(safe-area-inset-top));
+            }
+        }
+
+        /* 小屏幕优化 */
+        @media (max-width: 375px) {
+            .controls {
+                gap: 5px;
+                padding: 8px;
+            }
+            
+            button {
+                padding: 8px 12px;
+                font-size: 11px;
+            }
+            
+            .status {
+                font-size: 11px;
+                padding: 10px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="setup-screen" id="setupScreen">
+        <h1>🏎️ RC智能追踪</h1>
+        <p>AI视觉追踪技术，让你的RC车始终在最佳画面中</p>
+        <ul class="feature-list">
+            <li>实时AI目标检测</li>
+            <li>智能追踪与锁定</li>
+            <li>自动拍摄功能</li>
+            <li>iOS优化体验</li>
+        </ul>
+        <button id="startBtn" onclick="initializeApp()">启动系统</button>
+        
+        <div style="margin-top: 30px; font-size: 12px; opacity: 0.7; line-height: 1.6;">
+            💡 提示：点击Safari分享按钮 → 添加到主屏幕<br>
+            可获得全屏应用体验
+        </div>
+    </div>
+
+    <div class="loading-screen" id="loadingScreen">
+        <div class="loader"></div>
+        <div class="loading-text">正在初始化AI系统</div>
+        <div class="loading-progress" id="loadingProgress">准备中...</div>
+    </div>
+
+    <div id="videoContainer" style="display: none;">
+        <video id="video" playsinline autoplay muted></video>
+        <canvas id="trackingCanvas"></canvas>
+        <div class="capture-flash" id="flash"></div>
+        
+        <div class="status">
+            <div class="status-item">
+                <span class="indicator loading" id="statusIndicator"></span>
+                <span class="status-label">AI状态:</span>
+                <span class="status-value" id="trackingStatus">初始化中...</span>
+            </div>
+            <div class="status-item">
+                <span class="status-label">检测目标:</span>
+                <span class="status-value" id="detectionCount">0</span>
+            </div>
+            <div class="status-item">
+                <span class="status-label">置信度:</span>
+                <span class="status-value" id="confidence">0%</span>
+            </div>
+            <div class="status-item">
+                <span class="status-label">FPS:</span>
+                <span class="status-value" id="fps">0</span>
+            </div>
+        </div>
+
+        <div class="controls">
+            <button id="trackBtn" onclick="toggleTracking()">开始追踪</button>
+            <button id="captureBtn" onclick="manualCapture()">拍照</button>
+            <button id="autoCapture" onclick="toggleAutoCapture()">自动拍摄</button>
+            <button id="settingsBtn" onclick="toggleSettings()">设置</button>
+        </div>
+
+        <div class="settings-panel" id="settingsPanel">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
+                <h3 style="margin: 0;">设置</h3>
+                <button onclick="toggleSettings()" style="padding: 5px 10px; font-size: 12px;">关闭</button>
+            </div>
+            
+            <div class="setting-item">
+                <div class="setting-label">检测灵敏度</div>
+                <input type="range" class="slider" id="confidenceThreshold" 
+                       min="20" max="80" value="50" 
+                       oninput="updateConfidenceThreshold(this.value)">
+                <span id="confidenceValue">50%</span>
+            </div>
+            
+            <div class="setting-item">
+                <div class="setting-label">平滑度</div>
+                <input type="range" class="slider" id="smoothingFactor" 
+                       min="10" max="50" value="25" 
+                       oninput="updateSmoothingFactor(this.value)">
+            </div>
+            
+            <div class="setting-item">
+                <div class="setting-label">追踪目标</div>
+                <div class="target-option active" onclick="selectTarget('car')">🚗 车辆</div>
+                <div class="target-option" onclick="selectTarget('person')">👤 人物</div>
+                <div class="target-option" onclick="selectTarget('sports ball')">⚽ 球类</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 加载TensorFlow.js和COCO-SSD模型 -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.11.0/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.2/dist/coco-ssd.min.js"></script>
+    
+    <script>
+        // iOS特定优化
+        document.addEventListener('touchmove', function(e) {
+            if (e.target.className !== 'slider') {
+                e.preventDefault();
+            }
+        }, { passive: false });
+
+        // 检测是否是iOS设备
+        const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+        
+        // 全局变量
+        let video, canvas, ctx, trackingCanvas, trackingCtx;
+        let model = null;
+        let isTracking = false;
+        let isAutoCapture = false;
+        let captureCount = 0;
+        let lastCaptureTime = 0;
+        let frameCount = 0;
+        let lastFrameTime = performance.now();
+        let currentFPS = 0;
+        
+        // 追踪相关变量
+        let lastDetection = null;
+        let smoothX = 0, smoothY = 0;
+        let smoothWidth = 0, smoothHeight = 0;
+        let SMOOTHING_FACTOR = 0.25;
+        let CONFIDENCE_THRESHOLD = 0.5;
+        let TARGET_CLASS = 'car';
+        
+        // 追踪目标类别映射
+        const targetClasses = {
+            'car': ['car', 'truck', 'bus', 'motorcycle'],
+            'person': ['person'],
+            'sports ball': ['sports ball', 'frisbee', 'skateboard']
+        };
+        
+        async function initializeApp() {
+            document.getElementById('setupScreen').style.display = 'none';
+            document.getElementById('loadingScreen').classList.add('active');
+            document.getElementById('videoContainer').style.display = 'block';
+            
+            try {
+                // 步骤1：加载AI模型
+                updateLoadingProgress('正在下载AI模型...', 10);
+                model = await cocoSsd.load({
+                    base: 'lite_mobilenet_v2'
+                });
+                
+                updateLoadingProgress('AI模型加载成功！', 50);
+                
+                // 步骤2：启动摄像头
+                updateLoadingProgress('正在启动摄像头...', 70);
+                await startCamera();
+                
+                updateLoadingProgress('摄像头启动成功！', 90);
+                
+                // 步骤3：初始化完成
+                updateLoadingProgress('系统就绪！', 100);
+                
+                setTimeout(() => {
+                    document.getElementById('loadingScreen').classList.remove('active');
+                    document.getElementById('trackingStatus').textContent = 'AI就绪';
+                    document.getElementById('statusIndicator').classList.remove('loading');
+                    
+                    // 防止iOS屏幕休眠
+                    if ('wakeLock' in navigator) {
+                        navigator.wakeLock.request('screen').catch(err => {
+                            console.log('Wake Lock error:', err);
+                        });
+                    }
+                }, 800);
+                
+            } catch (err) {
+                console.error('初始化失败:', err);
+                document.getElementById('loadingProgress').innerHTML = 
+                    `<div style="color: #ff6b6b;">初始化失败: ${err.message}</div>
+                     <button onclick="location.reload()" style="margin-top: 20px;">重试</button>`;
+            }
+        }
+        
+        function updateLoadingProgress(text, percent) {
+            const progressElement = document.getElementById('loadingProgress');
+            progressElement.innerHTML = `
+                <div>${text}</div>
+                <div style="width: 200px; height: 4px; background: rgba(255,255,255,0.2); border-radius: 2px; margin: 10px auto;">
+                    <div style="width: ${percent}%; height: 100%; background: white; border-radius: 2px; transition: width 0.3s ease;"></div>
+                </div>
+                <div style="font-size: 14px; opacity: 0.8;">${percent}%</div>
+            `;
+        }
+        
+        async function startCamera() {
+            video = document.getElementById('video');
+            canvas = document.createElement('canvas');
+            ctx = canvas.getContext('2d');
+            trackingCanvas = document.getElementById('trackingCanvas');
+            trackingCtx = trackingCanvas.getContext('2d');
+            
+            try {
+                // iOS优先使用后置摄像头
+                const constraints = {
+                    video: {
+                        facingMode: isIOS ? { exact: 'environment' } : 'environment',
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 }
+                    }
+                };
+                
+                let stream;
+                try {
+                    stream = await navigator.mediaDevices.getUserMedia(constraints);
+                } catch (err) {
+                    // 如果后置摄像头失败，尝试任何可用摄像头
+                    console.log('后置摄像头不可用，尝试默认摄像头...');
+                    stream = await navigator.mediaDevices.getUserMedia({
+                        video: {
+                            width: { ideal: 1280 },
+                            height: { ideal: 720 }
+                        }
+                    });
+                }
+                
+                video.srcObject = stream;
+                
+                return new Promise((resolve) => {
+                    video.onloadedmetadata = () => {
+                        video.play().then(() => {
+                            canvas.width = video.videoWidth;
+                            canvas.height = video.videoHeight;
+                            trackingCanvas.width = video.videoWidth;
+                            trackingCanvas.height = video.videoHeight;
+                            
+                            processFrame();
+                            resolve();
+                        });
+                    };
+                });
+            } catch (err) {
+                throw new Error('摄像头访问失败: ' + err.message);
+            }
+        }
+        
+        async function processFrame() {
+            // 计算FPS
+            frameCount++;
+            const currentTime = performance.now();
+            if (currentTime - lastFrameTime >= 1000) {
+                currentFPS = frameCount;
+                frameCount = 0;
+                lastFrameTime = currentTime;
+                document.getElementById('fps').textContent = currentFPS;
+            }
+            
+            if (isTracking && model) {
+                try {
+                    // 执行目标检测
+                    const predictions = await model.detect(video);
+                    
+                    // 筛选目标类别
+                    const targetPredictions = predictions.filter(pred => 
+                        targetClasses[TARGET_CLASS].includes(pred.class) && 
+                        pred.score >= CONFIDENCE_THRESHOLD
+                    );
+                    
+                    // 清除画布
+                    trackingCtx.clearRect(0, 0, trackingCanvas.width, trackingCanvas.height);
+                    
+                    if (targetPredictions.length > 0) {
+                        // 选择置信度最高的目标
+                        const bestTarget = targetPredictions.reduce((prev, current) => 
+                            (prev.score > current.score) ? prev : current
+                        );
+                        
+                        const [x, y, width, height] = bestTarget.bbox;
+                        
+                        // 平滑追踪
+                        if (!lastDetection) {
+                            smoothX = x;
+                            smoothY = y;
+                            smoothWidth = width;
+                            smoothHeight = height;
+                        } else {
+                            smoothX += (x - smoothX) * SMOOTHING_FACTOR;
+                            smoothY += (y - smoothY) * SMOOTHING_FACTOR;
+                            smoothWidth += (width - smoothWidth) * SMOOTHING_FACTOR;
+                            smoothHeight += (height - smoothHeight) * SMOOTHING_FACTOR;
+                        }
+                        
+                        // 绘制追踪框
+                        drawTrackingBox(smoothX, smoothY, smoothWidth, smoothHeight, 
+                                      bestTarget.class, bestTarget.score);
+                        
+                        // 更新UI状态
+                        updateUIStatus(targetPredictions.length, bestTarget.score);
+                        
+                        // 自动拍摄逻辑
+                        if (isAutoCapture) {
+                            checkAutoCapture(bestTarget.score);
+                        }
+                        
+                        lastDetection = bestTarget;
+                        
+                    } else {
+                        document.getElementById('detectionCount').textContent = '0';
+                        document.getElementById('confidence').textContent = '0%';
+                        lastDetection = null;
+                    }
+                    
+                } catch (err) {
+                    console.error('检测错误:', err);
+                }
+            }
+            
+            requestAnimationFrame(processFrame);
+        }
+        
+        function drawTrackingBox(x, y, width, height, className, score) {
+            // 绘制追踪框
+            trackingCtx.strokeStyle = '#4ade80';
+            trackingCtx.lineWidth = 3;
+            trackingCtx.strokeRect(x, y, width, height);
+            
+            // 绘制标签背景
+            const label = `${className} ${Math.round(score * 100)}%`;
+            trackingCtx.font = 'bold 14px -apple-system, Arial';
+            const textWidth = trackingCtx.measureText(label).width;
+            
+            const gradient = trackingCtx.createLinearGradient(x, y - 30, x + textWidth + 20, y - 30);
+            gradient.addColorStop(0, '#4ade80');
+            gradient.addColorStop(1, '#22d3ee');
+            
+            trackingCtx.fillStyle = gradient;
+            trackingCtx.fillRect(x, y - 30, textWidth + 20, 25);
+            
+            // 绘制标签文字
+            trackingCtx.fillStyle = '#000';
+            trackingCtx.fillText(label, x + 10, y - 12);
+            
+            // 绘制角标装饰
+            const cornerLength = 20;
+            trackingCtx.strokeStyle = '#4ade80';
+            trackingCtx.lineWidth = 4;
+            
+            // 左上角
+            trackingCtx.beginPath();
+            trackingCtx.moveTo(x, y + cornerLength);
+            trackingCtx.lineTo(x, y);
+            trackingCtx.lineTo(x + cornerLength, y);
+            trackingCtx.stroke();
+            
+            // 右上角
+            trackingCtx.beginPath();
+            trackingCtx.moveTo(x + width - cornerLength, y);
+            trackingCtx.lineTo(x + width, y);
+            trackingCtx.lineTo(x + width, y + cornerLength);
+            trackingCtx.stroke();
+            
+            // 左下角
+            trackingCtx.beginPath();
+            trackingCtx.moveTo(x, y + height - cornerLength);
+            trackingCtx.lineTo(x, y + height);
+            trackingCtx.lineTo(x + cornerLength, y + height);
+            trackingCtx.stroke();
+            
+            // 右下角
+            trackingCtx.beginPath();
+            trackingCtx.moveTo(x + width - cornerLength, y + height);
+            trackingCtx.lineTo(x + width, y + height);
+            trackingCtx.lineTo(x + width, y + height - cornerLength);
+            trackingCtx.stroke();
+        }
+        
+        function updateUIStatus(detectionCount, confidence) {
+            document.getElementById('detectionCount').textContent = detectionCount;
+            document.getElementById('confidence').textContent = Math.round(confidence * 100) + '%';
+        }
+        
+        function checkAutoCapture(confidence) {
+            const now = Date.now();
+            // 高置信度且间隔足够时自动拍摄
+            if (confidence > 0.75 && now - lastCaptureTime > 4000) {
+                performCapture();
+                showFlash();
+                lastCaptureTime = now;
+            }
+        }
+        
+        function toggleTracking() {
+            if (!model) {
+                showNotification('AI模型尚未加载完成');
+                return;
+            }
+            
+            isTracking = !isTracking;
+            const btn = document.getElementById('trackBtn');
+            btn.textContent = isTracking ? '停止追踪' : '开始追踪';
+            btn.classList.toggle('active');
+            
+            document.getElementById('trackingStatus').textContent = isTracking ? 'AI追踪中' : 'AI待命';
+            
+            if (!isTracking) {
+                trackingCtx.clearRect(0, 0, trackingCanvas.width, trackingCanvas.height);
+                lastDetection = null;
+            }
+        }
+        
+        function toggleAutoCapture() {
+            isAutoCapture = !isAutoCapture;
+            const btn = document.getElementById('autoCapture');
+            btn.textContent = isAutoCapture ? '停止自动' : '自动拍摄';
+            btn.classList.toggle('active');
+        }
+        
+        function manualCapture() {
+            performCapture();
+            showFlash();
+        }
+        
+        function performCapture() {
+            // 创建临时画布
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = trackingCanvas.width;
+            tempCanvas.height = trackingCanvas.height;
+            const tempCtx = tempCanvas.getContext('2d');
+            
+            // 绘制当前帧
+            tempCtx.drawImage(video, 0, 0);
+            
+            // 如果有检测目标，绘制框
+            if (lastDetection) {
+                const [x, y, width, height] = lastDetection.bbox;
+                
+                tempCtx.strokeStyle = '#4ade80';
+                tempCtx.lineWidth = 3;
+                tempCtx.strokeRect(x, y, width, height);
+                
+                // 绘制标签
+                const label = `${lastDetection.class} ${Math.round(lastDetection.score * 100)}%`;
+                tempCtx.font = 'bold 20px -apple-system, Arial';
+                const textWidth = tempCtx.measureText(label).width;
+                
+                tempCtx.fillStyle = '#4ade80';
+                tempCtx.fillRect(x, y - 35, textWidth + 20, 30);
+                tempCtx.fillStyle = '#000';
+                tempCtx.fillText(label, x + 10, y - 12);
+            }
+            
+            // 添加时间戳
+            tempCtx.fillStyle = 'white';
+            tempCtx.strokeStyle = 'black';
+            tempCtx.lineWidth = 3;
+            tempCtx.font = 'bold 24px -apple-system, Arial';
+            const timestamp = new Date().toLocaleTimeString();
+            tempCtx.strokeText(timestamp, 20, 40);
+            tempCtx.fillText(timestamp, 20, 40);
+            
+            // 保存图片
+            tempCanvas.toBlob((blob) => {
+                const url = URL.createObjectURL(blob);
+                
+                // iOS需要特殊处理
+                if (isIOS) {
+                    // 在新窗口打开图片
+                    window.open(url, '_blank');
+                } else {
+                    // 其他设备直接下载
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `RC_capture_${Date.now()}.jpg`;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                }
+                
+                captureCount++;
+                showNotification('📷 照片已保存');
+            }, 'image/jpeg', 0.95);
+        }
+        
+        function showFlash() {
+            const flash = document.getElementById('flash');
+            flash.classList.add('active');
+            setTimeout(() => flash.classList.remove('active'), 300);
+        }
+        
+        function toggleSettings() {
+            document.getElementById('settingsPanel').classList.toggle('active');
+        }
+        
+        function updateConfidenceThreshold(value) {
+            CONFIDENCE_THRESHOLD = value / 100;
+            document.getElementById('confidenceValue').textContent = value + '%';
+        }
+        
+        function updateSmoothingFactor(value) {
+            SMOOTHING_FACTOR = value / 100;
+        }
+        
+        function selectTarget(targetType) {
+            TARGET_CLASS = targetType;
+            document.querySelectorAll('.target-option').forEach(option => {
+                option.classList.remove('active');
+            });
+            event.target.classList.add('active');
+            lastDetection = null;
+        }
+        
+        function showNotification(message) {
+            // 创建通知元素
+            const notification = document.createElement('div');
+            notification.className = 'notification';
+            notification.textContent = message;
+            document.body.appendChild(notification);
+            
+            // 动画
+            notification.style.animation = 'fadeIn 0.3s ease';
+            
+            setTimeout(() => {
+                notification.style.animation = 'fadeOut 0.3s ease';
+                setTimeout(() => notification.remove(), 300);
+            }, 2000);
+        }
+        
+        // 添加动画样式
+        const style = document.createElement('style');
+        style.textContent = `
+            @keyframes fadeIn {
+                from { opacity: 0; transform: translate(-50%, -50%) scale(0.8); }
+                to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+            }
+            @keyframes fadeOut {
+                from { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+                to { opacity: 0; transform: translate(-50%, -50%) scale(0.8); }
+            }
+        `;
+        document.head.appendChild(style);
+        
+        // 监听页面可见性变化
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) {
+                if (isTracking) {
+                    toggleTracking();
+                }
+            }
+        });
+    </script>
+</body>
+</html>
